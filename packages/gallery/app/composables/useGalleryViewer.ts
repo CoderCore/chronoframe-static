@@ -22,6 +22,7 @@ export function useGalleryViewer(photos: Ref<Photo[]>) {
     switchToIndex(newIndex)
     const photoId = viewerPhotos.value[newIndex]?.id
     if (!photoId) return
+    // 画廊覆盖层会话(returnRoute='/')不同步 URL,避免路由切换引起照片墙重挂
     if (
       returnRoute.value?.startsWith('/albums/') &&
       route.path === returnRoute.value
@@ -30,7 +31,7 @@ export function useGalleryViewer(photos: Ref<Photo[]>) {
         path: route.path,
         query: { ...route.query, photo: photoId },
       })
-    } else {
+    } else if (returnRoute.value && returnRoute.value !== '/') {
       router.replace(`/${photoId}`)
     }
   }
@@ -42,11 +43,14 @@ export function useGalleryViewer(photos: Ref<Photo[]>) {
     if (isDirectAccess.value) {
       isDirectAccess.value = false
       router.replace('/')
-    } else if (returnRoute.value) {
+    } else if (returnRoute.value && returnRoute.value !== '/') {
       // 如果有指定的返回路由，返回到该路由
       const destination = returnRoute.value
       clearReturnRoute()
       router.replace(destination)
+    } else if (returnRoute.value === '/') {
+      // 画廊覆盖层会话:关闭=仅收起覆盖层,不做任何导航(滚动位置天然保留)
+      clearReturnRoute()
     } else {
       // 否则使用历史记录或默认返回首页
       if (window.history.length > 1) {

@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import type { DebugInfoLabels } from '@chronoframe/webgl-image'
-import { LoadingState, WebGLImageViewer } from '@chronoframe/webgl-image'
+/**
+ * ProgressiveImage —— 统一原生渲染版
+ *
+ * 所有照片(含 Ultra HDR)都走浏览器原生 <img> 解码路径:
+ *   - gain map 由浏览器原生解码器应用(Ultra HDR 正确显示)
+ *   - 缩放/平移用 CSS transform(GPU 合成,不破坏 gain map)
+ * 已弃用 WebGLImageViewer 自渲染管线(它绕过原生解码,HDR 失效,且更重)。
+ *
+ * 渐进加载:ThumbImage(thumbhash + 600px)占位 → 全尺寸 <img> @load 后切换。
+ */
 import type { LoadingIndicatorRef } from './LoadingIndicator.vue'
-import type { ImageLoaderManager } from '#gallery/libs/image-loader-manager'
 
 interface Props {
   src: string
@@ -23,6 +30,7 @@ interface Props {
   onImageLoaded?: () => void
   isLivePhoto?: boolean
   livePhotoVideoUrl?: string
+  /** 保留以兼容旧调用;统一原生渲染后不再据此分支 */
   isHDR?: boolean
 }
 
@@ -46,333 +54,124 @@ const props = withDefaults(defineProps<Props>(), {
   isHDR: false,
 })
 
-const debugLabels = computed<DebugInfoLabels>(() => ({
-  zoomInfo: $t('debug.viewer.diagnostics.zoomInfo'),
-  scale: $t('debug.viewer.diagnostics.scale'),
-  relativeScale: $t('debug.viewer.diagnostics.relativeScale'),
-  positionInfo: $t('debug.viewer.diagnostics.positionInfo'),
-  translateX: $t('debug.viewer.diagnostics.translateX'),
-  translateY: $t('debug.viewer.diagnostics.translateY'),
-  canvasInfo: $t('debug.viewer.diagnostics.canvasInfo'),
-  width: $t('debug.viewer.diagnostics.width'),
-  height: $t('debug.viewer.diagnostics.height'),
-  devicePixelRatio: $t('debug.viewer.diagnostics.devicePixelRatio'),
-  imageInfo: $t('debug.viewer.diagnostics.imageInfo'),
-  originalWidth: $t('debug.viewer.diagnostics.originalWidth'),
-  originalHeight: $t('debug.viewer.diagnostics.originalHeight'),
-  tileInfo: $t('debug.viewer.diagnostics.tileInfo'),
-  tileEnabled: $t('debug.viewer.diagnostics.tileEnabled'),
-  useTiles: $t('debug.viewer.diagnostics.useTiles'),
-  totalTiles: $t('debug.viewer.diagnostics.totalTiles'),
-  visibleTiles: $t('debug.viewer.diagnostics.visibleTiles'),
-  tileSize: $t('debug.viewer.diagnostics.tileSize'),
-  webglInfo: $t('debug.viewer.diagnostics.webglInfo'),
-  maxTextureSize: $t('debug.viewer.diagnostics.maxTextureSize'),
-  loadingInfo: $t('debug.viewer.diagnostics.loadingInfo'),
-  isLoading: $t('debug.viewer.diagnostics.isLoading'),
-  loadingState: $t('debug.viewer.diagnostics.loadingState'),
-  currentQuality: $t('debug.viewer.diagnostics.currentQuality'),
-  imageSrc: $t('debug.viewer.diagnostics.imageSrc'),
-  yes: $t('debug.viewer.diagnostics.yes'),
-  no: $t('debug.viewer.diagnostics.no'),
-  loadingStates: {
-    idle: $t('debug.viewer.diagnostics.loadingStates.idle'),
-    'image-loading': $t('debug.viewer.diagnostics.loadingStates.image-loading'),
-    'texture-loading': $t(
-      'debug.viewer.diagnostics.loadingStates.texture-loading',
-    ),
-    'tile-loading': $t('debug.viewer.diagnostics.loadingStates.tile-loading'),
-    complete: $t('debug.viewer.diagnostics.loadingStates.complete'),
-    error: $t('debug.viewer.diagnostics.loadingStates.error'),
-  },
-  qualities: {
-    high: $t('debug.viewer.diagnostics.qualities.high'),
-    medium: $t('debug.viewer.diagnostics.qualities.medium'),
-    low: $t('debug.viewer.diagnostics.qualities.low'),
-    unknown: $t('debug.viewer.diagnostics.qualities.unknown'),
-  },
-}))
-
-const containerRef = ref<HTMLDivElement>()
-
-const highResLoaded = ref(false)
-const highResRendered = ref(false)
+// ---------- 加载状态 ----------
+const fullLoaded = ref(false)
 const hasError = ref(false)
-const currentSrc = ref<string | null>()
+const showThumbnail = computed(() => !!props.thumbnailSrc)
 
-const { loggedIn } = useUserSession()
-const webglImageViewerDebug = useSettingRef('system:webglImageViewerDebug')
-const isDev = computed(() => import.meta.env.DEV)
-const configuredDebugInfo = computed(() => {
-  if (webglImageViewerDebug.value === true) {
-    return !!loggedIn.value
-  }
-
-  return isDev.value && import.meta.env.VITE_SHOW_DEBUG_INFO === 'true'
-})
-
-const debugOverride = useDebugValue<string>('viewer:webgl:visibility', 'system')
-const debugDelay = useDebugValue<number>('viewer:image:delay', 0)
-const debugFailure = useDebugValue<boolean>('viewer:image:failure', false)
-const showDebugInfo = computed(() => {
-  if (import.meta.dev && debugOverride.value === 'show') return true
-  if (import.meta.dev && debugOverride.value === 'hide') return false
-  return configuredDebugInfo.value
-})
-const loadStage = ref('idle')
-const debugSectionId = 'viewer:image:' + useId()
-const route = useRoute()
-useDebugSection(() => ({
-  id: debugSectionId,
-  route: route.path,
-  active: props.isCurrentImage,
-  title: $t('debug.viewer.title'),
-  controls: [
-    {
-      key: 'viewer:webgl:visibility',
-      label: $t('debug.viewer.visibility'),
-      type: 'select',
-      default: 'system',
-      options: ['system', 'show', 'hide'].map((value) => ({
-        value,
-        label: $t('debug.viewer.' + value),
-      })),
-    },
-    {
-      key: 'viewer:image:delay',
-      label: $t('debug.viewer.delay'),
-      type: 'number',
-      default: 0,
-      min: 0,
-      max: 30000,
-      step: 500,
-    },
-    {
-      key: 'viewer:image:failure',
-      label: $t('debug.viewer.failure'),
-      type: 'switch',
-      default: false,
-    },
-    {
-      key: 'viewer:image:reload',
-      label: $t('debug.viewer.reload'),
-      type: 'action',
-      action: reloadImage,
-    },
-    {
-      key: 'viewer:webgl:systemValue',
-      label: $t('debug.viewer.systemValue'),
-      type: 'status',
-      value: webglImageViewerDebug.value === true,
-    },
-    {
-      key: 'viewer:webgl:effective',
-      label: $t('debug.viewer.effective'),
-      type: 'status',
-      value: showDebugInfo.value,
-    },
-    {
-      key: 'viewer:image:stage',
-      label: $t('debug.viewer.stage'),
-      type: 'status',
-      value: $t('debug.viewer.stages.' + loadStage.value),
-    },
-  ],
-}))
-let loadGeneration = 0
-let debugTimer: ReturnType<typeof setTimeout> | undefined
-function cancelDebugTimer() {
-  loadGeneration++
-  clearTimeout(debugTimer)
-  debugTimer = undefined
-}
-function reloadImage() {
-  cancelDebugTimer()
-  loaderManagerRef.value?.cleanup()
-  loaderManagerRef.value = null
-  highResLoaded.value = false
-  highResRendered.value = false
-  hasError.value = false
-  currentSrc.value = null
-  props.onBlobSrcChange?.(null)
-  props.loadingIndicatorRef?.resetLoadingState()
-  loadStage.value = 'idle'
-  if (props.isCurrentImage) loadImage()
-}
-if (import.meta.dev)
-  watch([debugDelay, debugFailure], () => {
-    if (props.isCurrentImage) reloadImage()
-  })
-
-// 使用 WebGLImageViewer 的引用
-const webglViewerRef = ref()
-const loaderManagerRef = ref<ImageLoaderManager | null>(null)
-
-const showThumbnail = computed(() => {
-  return props.thumbnailSrc && (!highResRendered.value || hasError.value)
-})
-
-const showWebGLViewer = computed(() => {
-  return (
-    highResLoaded.value &&
-    currentSrc.value &&
-    props.isCurrentImage &&
-    !hasError.value
-  )
-})
-
-const loadImage = (afterDelay = false) => {
-  if (!props.isCurrentImage || highResLoaded.value || hasError.value) return
-  if (import.meta.dev) {
-    const delay = Math.min(30000, Math.max(0, debugDelay.value))
-    if (!afterDelay && delay > 0) {
-      cancelDebugTimer()
-      loadStage.value = 'delay'
-      props.loadingIndicatorRef?.updateLoadingState({
-        isVisible: true,
-        isError: false,
-        message: $t('debug.viewer.waiting'),
-      })
-      debugTimer = setTimeout(() => {
-        debugTimer = undefined
-        loadImage(true)
-      }, delay)
-      return
-    }
-    if (debugFailure.value) {
-      loadStage.value = 'error'
-      hasError.value = true
-      props.onError?.()
-      props.loadingIndicatorRef?.updateLoadingState({
-        isVisible: true,
-        isError: true,
-        message: $t('photo.image.loadError'),
-      })
-      return
-    }
-  }
-  loadStage.value = 'image'
-  const generation = loadGeneration
-  loaderManagerRef.value = useImageLoader(
-    props.src,
-    props.isCurrentImage,
-    highResLoaded.value,
-    hasError.value,
-    props.loadingIndicatorRef,
-    props.onProgress,
-    props.onError,
-    (src) => (currentSrc.value = src),
-    (loaded) => (highResLoaded.value = loaded),
-    (error) => {
-      hasError.value = error
-      if (error) loadStage.value = 'error'
-    },
-    (rendered) => (highResRendered.value = rendered),
-    props.onImageLoaded,
-    () => generation === loadGeneration && props.isCurrentImage,
-  )
-}
-
-// 监听 isCurrentImage 的变化，当变为 true 时触发图片加载
-watch(
-  () => props.isCurrentImage,
-  (isCurrent, wasCurrent) => {
-    if (!isCurrent && wasCurrent) {
-      cancelDebugTimer()
-      // 当图片不再是当前图片时，中断加载
-      loaderManagerRef.value?.cleanup()
-      loaderManagerRef.value = null
-    } else if (
-      isCurrent &&
-      !wasCurrent &&
-      !highResLoaded.value &&
-      !hasError.value
-    ) {
-      // 当图片变为当前图片且尚未加载高分辨率图片时，触发加载
-      loadImage()
-    }
-  },
-  { immediate: false },
-)
-
-// 监听 src 的变化，当源地址改变时重置状态并重新加载
+// 原生模式下没有 blob,直接把真实 URL 告知 Viewer(供切换过渡使用)
 watch(
   () => props.src,
-  (newSrc, oldSrc) => {
-    if (newSrc !== oldSrc) {
-      cancelDebugTimer()
-      // 中断之前的加载
-      loaderManagerRef.value?.cleanup()
-      loaderManagerRef.value = null
-
-      // 重置状态
-      highResLoaded.value = false
-      highResRendered.value = false
-      hasError.value = false
-      currentSrc.value = null
-
-      // 如果是当前图片，立即开始加载
-      if (props.isCurrentImage) {
-        loadImage()
-      }
-    }
-  },
-  { immediate: false },
+  (src) => props.onBlobSrcChange?.(src || null),
+  { immediate: true },
 )
 
-// 初始加载
-loadImage()
-
-const updateWebGLState = useWebGLWorkState(props.loadingIndicatorRef)
-const handleWebGLStateChange = (
-  isLoading: boolean,
-  state?: LoadingState,
-  quality?: 'high' | 'medium' | 'low' | 'unknown',
-) => {
-  loadStage.value =
-    state === LoadingState.ERROR
-      ? 'error'
-      : state === LoadingState.IDLE
-        ? 'idle'
-        : !isLoading
-          ? 'ready'
-          : state === LoadingState.TEXTURE_LOADING
-            ? 'texture'
-            : state === LoadingState.TILE_LOADING
-              ? 'tile'
-              : 'image'
-  updateWebGLState(isLoading, state, quality)
+const handleLoaded = () => {
+  fullLoaded.value = true
+  props.loadingIndicatorRef?.updateLoadingState({ isVisible: false, isError: false })
+  props.onImageLoaded?.()
+}
+const handleError = () => {
+  hasError.value = true
+  props.onError?.()
+  props.loadingIndicatorRef?.updateLoadingState({
+    isVisible: true,
+    isError: true,
+    message: $t('photo.image.loadError'),
+  })
 }
 
-// 处理缩放状态变化
-const handleZoomChange = (originalScale: number, relativeScale: number) => {
-  const isZoomed = relativeScale > 1.1 // 认为缩放超过 1.1 倍算作缩放状态
-  if (props.onZoomChange) {
-    props.onZoomChange(isZoomed, Math.round(originalScale * 10) / 10) // 传递绝对倍率并保留一位小数
+// ---------- 缩放 / 平移(CSS transform) ----------
+const scale = ref(1)
+const pan = reactive({ x: 0, y: 0 })
+const dragging = ref(false)
+let dragStart = { x: 0, y: 0 }
+let panOrigin = { x: 0, y: 0 }
+const MIN_SCALE = 1
+const MAX_SCALE = 8
+
+// 通知 Viewer 缩放状态 → Viewer 会据此设置 swiper.allowTouchMove = !zoomed
+watch(scale, (v) => props.onZoomChange?.(v > MIN_SCALE + 0.001, Math.round(v * 10) / 10))
+
+const resetTransform = () => {
+  scale.value = 1
+  pan.x = 0
+  pan.y = 0
+}
+
+const onWheel = (e: WheelEvent) => {
+  if (!props.enableZoom) return
+  e.preventDefault()
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+  const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale.value * factor))
+  if (next === MIN_SCALE) {
+    pan.x = 0
+    pan.y = 0
   }
+  scale.value = next
 }
 
-// 组件卸载时清理
-onUnmounted(() => {
-  cancelDebugTimer()
-  loaderManagerRef.value?.cleanup()
-  loaderManagerRef.value = null
+const onDblClick = () => {
+  if (!props.enableZoom) return
+  if (scale.value > MIN_SCALE) resetTransform()
+  else scale.value = 2
+}
+
+const onPointerDown = (e: PointerEvent) => {
+  // 仅放大时接管指针,未放大时让事件继续冒泡给 Swiper(正常翻页)
+  if (scale.value <= MIN_SCALE) return
+  e.stopPropagation()
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  dragging.value = true
+  dragStart = { x: e.clientX, y: e.clientY }
+  panOrigin = { x: pan.x, y: pan.y }
+}
+const onPointerMove = (e: PointerEvent) => {
+  if (!dragging.value) return
+  e.stopPropagation()
+  pan.x = panOrigin.x + e.clientX - dragStart.x
+  pan.y = panOrigin.y + e.clientY - dragStart.y
+}
+const onPointerUp = () => {
+  dragging.value = false
+}
+
+// 切换照片时复位
+watch(
+  () => props.src,
+  resetTransform,
+)
+watch(
+  () => props.isCurrentImage,
+  (cur) => {
+    if (!cur) resetTransform()
+  },
+)
+
+// 光标:只依赖离散状态(zoom / press),拖拽逐帧改 transform 时不会引起光标抖动
+const cursorStyle = computed(() => {
+  if (!props.isCurrentImage) return 'default'
+  if (scale.value > MIN_SCALE) return dragging.value ? 'grabbing' : 'grab'
+  return props.enableZoom ? 'zoom-in' : 'default'
 })
+const transformStyle = computed(
+  () => `translate(${pan.x}px, ${pan.y}px) scale(${scale.value})`,
+)
 </script>
 
 <template>
   <div
-    ref="containerRef"
-    class="relative w-full h-full flex items-center justify-center"
+    class="relative w-full h-full flex items-center justify-center overflow-hidden"
+    :style="{ cursor: cursorStyle }"
+    @wheel.prevent="onWheel"
+    @dblclick="onDblClick"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
+    @pointerleave="onPointerUp"
   >
-    <!-- 缩略图 (加载时显示) -->
-    <!-- <img
-      v-if="showThumbnail"
-      :src="thumbnailSrc"
-      :alt="alt"
-      class="absolute inset-0 w-full h-full object-contain"
-    /> -->
-    <!-- use <ThumbImage /> instead -->
+    <!-- 渐进占位:thumbhash + 缩略图 -->
     <ThumbImage
       v-if="showThumbnail"
       :src="thumbnailSrc"
@@ -383,28 +182,26 @@ onUnmounted(() => {
       image-contain
     />
 
-    <!-- WebGL 图片查看器 -->
-    <WebGLImageViewer
-      v-if="showWebGLViewer"
-      ref="webglViewerRef"
-      :src="currentSrc!"
+    <!-- 全尺寸原生 <img>:浏览器原生解码(Ultra HDR 的 gain map 在此生效) -->
+    <img
+      v-if="isCurrentImage && !hasError"
+      :src="src"
+      :alt="alt || $t('ui.photo.altFallback')"
+      class="relative max-w-full max-h-full object-contain select-none"
+      draggable="false"
       :class="className"
-      class="w-full h-full"
-      :width="width"
-      :height="height"
-      :center-on-init="true"
-      :limit-to-bounds="true"
-      :smooth="true"
-      :min-scale="1"
-      :max-scale="12"
-      :wheel="{ step: 0.2, wheelDisabled: false, touchPadDisabled: false }"
-      :pinch="{ step: 0.2 }"
-      :double-click="{ mode: 'toggle', step: 2.4, animationTime: 400 }"
-      :panning="{ velocityDisabled: false }"
-      :debug="showDebugInfo"
-      :debug-labels="debugLabels"
-      @zoom-change="handleZoomChange"
-      @loading-state-change="handleWebGLStateChange"
+      :style="{
+        transform: transformStyle,
+        // 解码完成前透明,缩略图垫底;完成后淡入盖住(避免 4K 硬切跳变)
+        opacity: fullLoaded ? 1 : 0,
+        transition: dragging
+          ? 'none'
+          : 'transform 0.2s ease, opacity 0.25s ease',
+        // 常驻 GPU 合成层:4K 大图缩放动画避免逐帧重新光栅化
+        willChange: 'transform',
+      }"
+      @load="handleLoaded"
+      @error="handleError"
     />
 
     <!-- 错误状态 -->

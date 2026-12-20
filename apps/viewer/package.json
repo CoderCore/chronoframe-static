@@ -1,0 +1,32 @@
+{
+  "name": "@chronoframe/viewer",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "nuxi dev",
+    "build": "nuxi build",
+    "prepare": "nuxi prepare"
+  },
+  "dependencies": {
+    "@chronoframe/gallery": "workspace:*",
+    "@chronoframe/webgl-image": "workspace:*",
+    "@nuxt/fonts": "1.2.0",
+    "@nuxt/icon": "2.5.1",
+    "@nuxt/ui": "^4.11.3",
+    "@nuxtjs/i18n": "10.6.0",
+    "@pinia/nuxt": "^0.11.3",
+    "@vueuse/nuxt": "14.4.0",
+    "dayjs-nuxt": "2.1.11",
+    "motion-v": "^2.6.0",
+    "nuxt": "^4.6.3",
+    "nuxt-auth-utils": "0.5.31",
+    "nuxt-mapbox": "1.6.4",
+    "nuxt-maplibre": "^1.2.2",
+    "nuxt-gtag": "4.1.0",
+    "nuxt-og-image": "7.0.7",
+    "pinia": "^3.0.4",
+    "reka-ui": "^2.11.0"
+  }
+}

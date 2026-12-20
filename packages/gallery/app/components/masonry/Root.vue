@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { motion } from 'motion-v'
 import { FIXED_HEADER_HEIGHT_PX } from '#gallery/utils'
+import { fmtLong } from '#gallery/utils/date-format'
 interface Props {
   photos: Photo[]
   columns?: number | 'auto'
@@ -141,7 +142,7 @@ const photoStats = computed(() => {
     .filter((date): date is string => Boolean(date))
     .map((date) => dayjs(date))
     .sort((a, b) => b.valueOf() - a.valueOf())
-    .map((date) => date.format('ll'))
+    .map((date) => fmtLong(date))
 
   const dateRange =
     allDates.length > 0
@@ -283,7 +284,7 @@ const updateDateRange = () => {
   // Check if dates are the same day
   if (startDate.isSame(endDate, 'day')) {
     // Same day
-    dateRange.value = startDate.format('ll')
+    dateRange.value = fmtLong(startDate)
   } else if (startDate.isSame(endDate, 'month')) {
     // Same month
     dateRange.value = startDate.format('MMM YYYY')
@@ -292,7 +293,7 @@ const updateDateRange = () => {
     dateRange.value = `${startDate.format('MMM')} - ${endDate.format('MMM YYYY')}`
   } else {
     // Different years
-    dateRange.value = `${startDate.format('ll')} - ${endDate.format('ll')}`
+    dateRange.value = `${fmtLong(startDate)} - ${fmtLong(endDate)}`
   }
 }
 
@@ -332,7 +333,9 @@ const handleOpenViewer = (index: number) => {
   if (!photo) return
 
   viewer.openViewer(index, route.path, displayPhotos.value)
-  router.push(`/${photo.id}`)
+  // 不再 router.push(/photo-id):路由切换会让整面照片墙卸载重挂,
+  // 滚动位置丢失(跳顶闪烁)。画廊内打开=纯覆盖层,URL 保持不变;
+  // 深链 /photo-id 直接访问与相册入口走各自原有路径。
 }
 
 const scrollToPhoto = (photoIndex: number) => {

@@ -41,3 +41,6 @@ docs/.vitepress/cache
 .wrangler
 .dev.vars
 .dev.vars.*
+
+# 静态查看器运行时快照(照片数据+地图密钥,不入库)
+apps/viewer/public/

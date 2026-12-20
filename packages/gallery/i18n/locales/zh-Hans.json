@@ -27,7 +27,9 @@
     },
     "livePhoto": "实况",
     "action": {
-      "more": { "tooltip": "更多选项" },
+      "more": {
+        "tooltip": "更多选项"
+      },
       "dashboard": {
         "tooltip": "控制台"
       },
@@ -603,7 +605,11 @@
   },
   "dashboard": {
     "photos": {
-      "layouts": { "label": "照片库布局", "list": "列表", "masonry": "瀑布流" },
+      "layouts": {
+        "label": "照片库布局",
+        "list": "列表",
+        "masonry": "瀑布流"
+      },
       "title": "照片上传",
       "subtitle": "上传后照片会自动处理并添加到库中。您可以随后在 {0} 中组织您的照片。",
       "supportedFormats": "JPEG / PNG / HEIC / JPEG XL / 实况视频 / Motion Photo",
@@ -1761,48 +1767,6 @@
     }
   },
   "globe": {
-    "analysis": {
-      "annotation": "拍摄参数标注",
-      "annotationDescription": "按拍摄参数查看地理分布",
-      "mode": {
-        "none": {
-          "label": "默认",
-          "description": "关闭标注"
-        },
-        "focalLength": {
-          "label": "焦段",
-          "description": "广角 / 标准 / 长焦"
-        },
-        "shutterSpeed": {
-          "label": "快门",
-          "description": "高速 / 中速 / 低速"
-        },
-        "altitude": {
-          "label": "海拔",
-          "description": "低 / 中 / 高海拔"
-        }
-      },
-      "legend": {
-        "focalLength": {
-          "title": "焦段分布",
-          "wide": "广角",
-          "standard": "标准",
-          "telephoto": "长焦"
-        },
-        "shutterSpeed": {
-          "title": "快门分布",
-          "fast": "高速",
-          "medium": "中速",
-          "slow": "低速"
-        },
-        "altitude": {
-          "title": "海拔分布",
-          "low": "低海拔",
-          "medium": "中海拔",
-          "high": "高海拔"
-        }
-      }
-    },
     "timeline": {
       "toggle": "启用/关闭时间回溯",
       "playPause": "播放/暂停时间回溯",

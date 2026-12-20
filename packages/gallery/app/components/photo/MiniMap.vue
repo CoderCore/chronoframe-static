@@ -1,5 +1,4 @@
 <script lang="ts" setup>
-import { motion } from 'motion-v'
 import type { MapInstance } from '@chronoframe/gallery/shared/types/map'
 
 const props = defineProps<{
@@ -11,14 +10,48 @@ const props = defineProps<{
 const MAPID = 'minimap-info-panel'
 
 const loaded = ref(false)
-const isAnimating = ref(false)
 const mapInstance = shallowRef<MapInstance | null>(null)
 let readyTimer: ReturnType<typeof setTimeout> | null = null
-let animationTimer: ReturnType<typeof setTimeout> | null = null
+
+// 定位点:绑定经纬度的真实地图标记(跟随拖动/缩放移动),
+// 而非钉死在容器中心的 HTML 覆盖层
+let maplibreDot: any = null
+let mapboxDot: any = null
+const buildDotEl = () => {
+  const el = document.createElement('div')
+  el.style.cssText = 'position:relative;width:8px;height:8px'
+  el.innerHTML =
+    '<div style="position:absolute;top:50%;left:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:9999px;background:color-mix(in oklab, var(--ui-primary, #7c9cff) 70%, transparent);animation:minimap-dot-ping 2s cubic-bezier(0.4,0,0.6,1) infinite"></div>' +
+    '<div style="position:relative;width:8px;height:8px;border-radius:9999px;background:var(--ui-primary, #7c9cff);box-shadow:0 0 0 2px rgba(255,255,255,.8)"></div>'
+  return el
+}
+const setDot = (lngLat: [number, number]) => {
+  const m = mapInstance.value as any
+  if (!m) return
+  if (m._provider === 'amap') {
+    m.setLocationMarker(lngLat, buildDotEl())
+    return
+  }
+  const mapConfig = getSetting('map')
+  const provider = typeof mapConfig === 'object' && mapConfig ? mapConfig.provider || 'maplibre' : 'maplibre'
+  const lib = provider === 'mapbox' ? import('mapbox-gl') : import('maplibre-gl')
+  lib.then((mod: any) => {
+    const MarkerCls = mod.Marker ?? mod.default?.Marker
+    const existing = provider === 'mapbox' ? mapboxDot : maplibreDot
+    if (!existing) {
+      const marker = new MarkerCls({ element: buildDotEl() }).setLngLat(lngLat).addTo(m)
+      if (provider === 'mapbox') mapboxDot = marker
+      else maplibreDot = marker
+    } else {
+      existing.setLngLat(lngLat)
+    }
+  })
+}
 
 const onMapLoad = (map: MapInstance) => {
   mapInstance.value = map
   map.setCenter([props.longitude, props.latitude])
+  setDot([props.longitude, props.latitude])
   if (readyTimer) clearTimeout(readyTimer)
   readyTimer = setTimeout(() => {
     loaded.value = true
@@ -27,33 +60,19 @@ const onMapLoad = (map: MapInstance) => {
 }
 
 const moveMapTo = (newLat: number, newLng: number) => {
-  // 动画持续时间
-  const DURATION = 1000
-  if (mapInstance.value && !loaded.value) {
+  if (!mapInstance.value) return
+  // 标记先行更新:定位点即时出现在新位置,地图随后飞过去
+  setDot([newLng, newLat])
+  if (!loaded.value) {
     mapInstance.value.setCenter([newLng, newLat])
     return
   }
-  if (mapInstance.value && loaded.value) {
-    // 清除之前的计时器
-    if (animationTimer) {
-      clearTimeout(animationTimer)
-      animationTimer = null
-    }
-
-    isAnimating.value = true
-    mapInstance.value.flyTo({
-      duration: DURATION,
-      center: [newLng, newLat],
-      zoom: 12,
-      essential: true,
-    })
-
-    // 设置新的计时器，动画结束后显示指示点
-    animationTimer = setTimeout(() => {
-      isAnimating.value = false
-      animationTimer = null
-    }, DURATION)
-  }
+  mapInstance.value.flyTo({
+    duration: 1000,
+    center: [newLng, newLat],
+    zoom: 4,
+    essential: true,
+  })
 }
 
 watch([() => props.latitude, () => props.longitude], ([newLat, newLng]) => {
@@ -62,10 +81,6 @@ watch([() => props.latitude, () => props.longitude], ([newLat, newLng]) => {
 
 onUnmounted(() => {
   if (readyTimer) clearTimeout(readyTimer)
-  if (animationTimer) {
-    clearTimeout(animationTimer)
-    animationTimer = null
-  }
 })
 </script>
 
@@ -76,30 +91,14 @@ onUnmounted(() => {
     <MapProvider
       class="w-full h-full relative overflow-hidden"
       :map-id="MAPID"
-      :zoom="12"
+      :zoom="4"
+      :center="[longitude, latitude]"
       :date-taken="photo.dateTaken"
-      :interactive="false"
+      :interactive="true"
       :language="$i18n.locale"
+      overlay-slot
       @load="onMapLoad"
     >
-      <AnimatePresence>
-        <motion.div
-          v-if="!isAnimating"
-          :initial="{ scale: 0, opacity: 0 }"
-          :animate="{ scale: 1, opacity: 1 }"
-          :exit="{ scale: 0.5, opacity: 0 }"
-          class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
-        >
-          <div class="relative">
-            <div
-              class="absolute top-1/2 left-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 animate-ping rounded-full bg-primary/70"
-            />
-            <div
-              class="relative h-2 w-2 rounded-full bg-primary ring-2 ring-white/80"
-            />
-          </div>
-        </motion.div>
-      </AnimatePresence>
       <div
         v-if="!loaded"
         class="absolute inset-0 bg-default/80 flex items-center justify-center backdrop-blur-sm"
@@ -119,5 +118,13 @@ onUnmounted(() => {
 
 .mapboxgl-ctrl-attrib {
   display: none !important;
+}
+
+@keyframes minimap-dot-ping {
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
 }
 </style>

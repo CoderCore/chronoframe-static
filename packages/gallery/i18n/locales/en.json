@@ -13,7 +13,9 @@
       "auto": "Auto (browser language)"
     },
     "action": {
-      "more": { "tooltip": "More options" },
+      "more": {
+        "tooltip": "More options"
+      },
       "filter": {
         "tooltip": "Filter Photos",
         "title": "Filter Photos",
@@ -1765,48 +1767,6 @@
     }
   },
   "globe": {
-    "analysis": {
-      "annotation": "Shooting Parameter Annotation",
-      "annotationDescription": "View geographic distribution by shooting parameters",
-      "mode": {
-        "none": {
-          "label": "Default",
-          "description": "Disable annotation"
-        },
-        "focalLength": {
-          "label": "Focal Length",
-          "description": "Wide / Standard / Telephoto"
-        },
-        "shutterSpeed": {
-          "label": "Shutter Speed",
-          "description": "Fast / Medium / Slow"
-        },
-        "altitude": {
-          "label": "Altitude",
-          "description": "Low / Medium / High"
-        }
-      },
-      "legend": {
-        "focalLength": {
-          "title": "Focal Length Distribution",
-          "wide": "Wide",
-          "standard": "Standard",
-          "telephoto": "Telephoto"
-        },
-        "shutterSpeed": {
-          "title": "Shutter Speed Distribution",
-          "fast": "Fast",
-          "medium": "Medium",
-          "slow": "Slow"
-        },
-        "altitude": {
-          "title": "Altitude Distribution",
-          "low": "Low Altitude",
-          "medium": "Mid Altitude",
-          "high": "High Altitude"
-        }
-      }
-    },
     "timeline": {
       "toggle": "Enable/Disable Timeline",
       "playPause": "Play/Pause Timeline",

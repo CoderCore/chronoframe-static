@@ -13,7 +13,9 @@
       "auto": "自動（ブラウザの言語）"
     },
     "action": {
-      "more": { "tooltip": "その他のメニュー" },
+      "more": {
+        "tooltip": "その他のメニュー"
+      },
       "filter": {
         "tooltip": "写真をフィルター",
         "title": "写真をフィルター",
@@ -1696,48 +1698,6 @@
     }
   },
   "globe": {
-    "analysis": {
-      "annotation": "撮影パラメータ注釈",
-      "annotationDescription": "撮影パラメータ別に地理分布を表示",
-      "mode": {
-        "none": {
-          "label": "デフォルト",
-          "description": "注釈を無効化"
-        },
-        "focalLength": {
-          "label": "焦点距離",
-          "description": "広角 / 標準 / 望遠"
-        },
-        "shutterSpeed": {
-          "label": "シャッター速度",
-          "description": "高速 / 中速 / 低速"
-        },
-        "altitude": {
-          "label": "標高",
-          "description": "低 / 中 / 高標高"
-        }
-      },
-      "legend": {
-        "focalLength": {
-          "title": "焦点距離分布",
-          "wide": "広角",
-          "standard": "標準",
-          "telephoto": "望遠"
-        },
-        "shutterSpeed": {
-          "title": "シャッター速度分布",
-          "fast": "高速",
-          "medium": "中速",
-          "slow": "低速"
-        },
-        "altitude": {
-          "title": "標高分布",
-          "low": "低標高",
-          "medium": "中標高",
-          "high": "高標高"
-        }
-      }
-    },
     "timeline": {
       "toggle": "タイムラインの有効/無効",
       "playPause": "タイムライン再生/一時停止",

@@ -27,6 +27,7 @@ interface Album {
 }
 
 const dayjs = useDayjs()
+import { fmtDateTime } from '#gallery/utils/date-format'
 const router = useRouter()
 const { localizeExif } = useExifLocalization()
 
@@ -150,7 +151,15 @@ const formatedExifData = computed<Record<string, KVData[]>>(() => {
         props.exifData?.DateTimeOriginal
           ? {
               label: $t('exif.dateTaken.title'),
-              value: dayjs(props.exifData.DateTimeOriginal).format('L LT'),
+              value:
+                fmtDateTime(props.exifData.DateTimeOriginal) +
+                // 相机写入的时区偏移(拍摄地当地时间对应的 UTC 偏移),
+                // 与墙上时间同排展示;缺失时不追加
+                (props.exifData.OffsetTimeOriginal ||
+                props.exifData.OffsetTime ||
+                props.exifData.OffsetTimeDigitized
+                  ? ` (UTC${props.exifData.OffsetTimeOriginal || props.exifData.OffsetTime || props.exifData.OffsetTimeDigitized})`
+                  : ''),
               icon: 'tabler:calendar',
             }
           : null,
@@ -454,10 +463,6 @@ const formatedExifData = computed<Record<string, KVData[]>>(() => {
 
 const isMobile = useMediaQuery('(max-width: 768px)')
 
-const onMinimapClick = (photoId: string) => {
-  window.open(`/globe?photoId=${photoId}`)
-}
-
 const onTagClick = (tag: string) => {
   router.push({
     path: '/',
@@ -495,7 +500,9 @@ const onAlbumClick = (album: Album) => {
       'w-80 border-l': !isMobile,
     }"
   >
+    <!-- 移动端保留顶栏(关闭按钮);桌面端标题/描述行已移除 -->
     <div
+      v-if="isMobile"
       class="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0"
     >
       <h3 class="font-black text-white text-ellipsis line-clamp-1">
@@ -520,26 +527,19 @@ const onAlbumClick = (album: Album) => {
         'overflow-y-auto max-h-full pb-16': !isMobile,
       }"
     >
-      <!-- 照片描述 -->
-      <div
-        v-if="currentPhoto.description"
-        class="text-sm text-white text-justify"
-      >
-        {{ currentPhoto.description }}
-      </div>
+      <!-- 照片描述:已移除展示(本库描述为入库批处理残留,无实际内容) -->
 
+      <PhotoKVRenderer
+        v-if="formatedExifData.basicInfo"
+        :data="formatedExifData.basicInfo"
+      />
+
+      <!-- 定位小地图:放在基本信息(坐标行)下方 -->
       <PhotoMiniMap
         v-if="gpsCoordinates"
         :photo="currentPhoto"
         :latitude="gpsCoordinates?.latitude"
         :longitude="gpsCoordinates?.longitude"
-        class="cursor-pointer"
-        @click="onMinimapClick(currentPhoto.id)"
-      />
-
-      <PhotoKVRenderer
-        v-if="formatedExifData.basicInfo"
-        :data="formatedExifData.basicInfo"
       />
 
       <div

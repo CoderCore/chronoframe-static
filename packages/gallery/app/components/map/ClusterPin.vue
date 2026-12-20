@@ -22,6 +22,7 @@ const emit = defineEmits<{
 }>()
 
 const dayjs = useDayjs()
+import { fmtShort } from '#gallery/utils/date-format'
 const locationLabel = useLocationLabel()
 
 const onClick = () => {
@@ -260,8 +261,8 @@ const sizeDelta = computed(() => {
                               .sort()
                             if (dates.length === 0) return ''
                             if (dates.length === 1)
-                              return dayjs(dates[0]).format('l')
-                            return `${dayjs(dates[0]).format('l')} - ${dayjs(dates[dates.length - 1]).format('l')}`
+                              return fmtShort(dates[0])
+                            return `${fmtShort(dates[0])} - ${fmtShort(dates[dates.length - 1])}`
                           })()
                         }}
                       </span>

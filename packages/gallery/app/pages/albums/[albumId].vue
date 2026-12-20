@@ -7,6 +7,7 @@ import type { AlbumPathResolution } from '@chronoframe/contracts/album-slug'
 const route = useRoute()
 const router = useRouter()
 const dayjs = useDayjs()
+import { fmtLong } from '#gallery/utils/date-format'
 const { user } = useUserSession()
 const { albumListPath } = useHomeView()
 const albumSegment = computed(() => String(route.params.albumId))
@@ -138,13 +139,13 @@ const dateRangeText = computed(() => {
   if (!range || !range.start || !range.end) return null
 
   if (range.start.isSame(range.end, 'day')) {
-    return range.start.format('ll')
+    return fmtLong(range.start)
   } else if (range.start.isSame(range.end, 'month')) {
     return range.start.format('MMM YYYY')
   } else if (range.start.isSame(range.end, 'year')) {
     return `${range.start.format('MMM')} - ${range.end.format('MMM YYYY')}`
   } else {
-    return `${range.start.format('ll')} - ${range.end.format('ll')}`
+    return `${fmtLong(range.start)} - ${fmtLong(range.end)}`
   }
 })
 

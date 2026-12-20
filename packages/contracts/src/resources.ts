@@ -29,6 +29,8 @@ export interface Photo {
   geocoding: NormalizedLocation | null
   isLivePhoto: number
   livePhotoVideoUrl: string | null
+  /** Ultra HDR (ISO 21496-1 gain map) photo: render via native <img>, not the blob/WebGL pipeline */
+  isUltraHdr?: number
   livePhotoVideoKey?: string | null
   fileName?: string | null
 }

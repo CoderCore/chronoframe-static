@@ -26,6 +26,8 @@ interface Props {
 
 const props = defineProps<Props>()
 useViewerScrollLock(toRef(props, 'isOpen'))
+// 注:早期此处有"关闭后逐帧钉回 scrollY"的哨兵,用于对抗路由重挂导致的跳顶。
+// 路由切换问题修复后(查看器=纯覆盖层),哨兵会与用户的正常滚动抢位置,已移除。
 const emit = defineEmits<{
   close: []
   indexChange: [index: number]
@@ -39,7 +41,6 @@ const loadingIndicatorRef = ref<LoadingIndicatorRef>()
 
 const isImageZoomed = ref(false)
 const showExifPanel = ref(false)
-const showShareModal = ref(false)
 const currentBlobSrc = ref<string | null>(null)
 const zoomLevel = ref(0)
 const showZoomLevel = ref(false)
@@ -162,8 +163,9 @@ const animatePhoto = async (closing = false, onStart?: () => void) => {
     height: `${rect.height}px`,
   })
   const image = document.createElement('img')
-  image.src =
-    currentBlobSrc.value || photo.thumbnailUrl || photo.originalUrl || ''
+  // 过渡图必须用已缓存的缩略图:currentBlobSrc(遗留,现为原图URL)在首点时
+  // 4K 尚未解码,未解码的 <img> 画成黑框,撑满整个 morph 动画
+  image.src = photo.thumbnailUrl || photo.originalUrl || ''
   image.alt = ''
   Object.assign(image.style, {
     position: 'fixed',
@@ -289,7 +291,6 @@ watch(
     if (!isOpen) {
       isImageZoomed.value = false
       showExifPanel.value = false
-      showShareModal.value = false
       currentBlobSrc.value = null
       zoomLevel.value = 0
       showZoomLevel.value = false
@@ -696,10 +697,6 @@ bindViewerReactionsAvailability({
 
 defineShortcuts({
   escape: () => {
-    if (showShareModal.value) {
-      showShareModal.value = false
-      return
-    }
     requestClose()
   },
 })
@@ -835,14 +832,6 @@ const swiperModules = [Navigation, Keyboard, Virtual]
                     @click="showExifPanel = !showExifPanel"
                   />
 
-                  <!-- 分享按钮 -->
-                  <GlassButton
-                    icon="tabler:share-3"
-                    size="sm"
-                    rounded
-                    @click="showShareModal = true"
-                  />
-
                   <!-- 关闭按钮 -->
                   <GlassButton
                     icon="tabler:x"
@@ -942,6 +931,7 @@ const swiperModules = [Navigation, Keyboard, Virtual]
                       :live-photo-video-url="
                         photo.livePhotoVideoUrl || undefined
                       "
+                      :isHDR="photo.isUltraHdr === 1"
                     />
 
                     <!-- LivePhoto Video -->
@@ -993,27 +983,18 @@ const swiperModules = [Navigation, Keyboard, Virtual]
                     <!-- 操作提示 -->
                     <AnimatePresence>
                       <motion.div
-                        v-if="!isImageZoomed && !isLivePhotoPlaying"
+                        v-if="currentPhoto?.isLivePhoto && !isLivePhotoPlaying"
                         :initial="{ opacity: 0, scale: 0.95 }"
                         :animate="{ opacity: 0.6, scale: 1 }"
                         :exit="{ opacity: 0, scale: 0.95 }"
                         :transition="{ duration: 0.2 }"
                         class="absolute bottom-6 left-1/2 z-20 -translate-x-1/2 bg-black/50 rounded-lg border border-white/10 px-2 py-1 shadow-2xl text-white text-xs font-bold"
                       >
-                        <span v-if="currentPhoto?.isLivePhoto && isMobile">
+                        <span v-if="isMobile">
                           {{ $t('viewer.hint.livePhoto.mobile') }}
                         </span>
-                        <span
-                          v-else-if="currentPhoto?.isLivePhoto && !isMobile"
-                        >
-                          {{ $t('viewer.hint.livePhoto.desktop') }}
-                        </span>
                         <span v-else>
-                          {{
-                            isMobile
-                              ? $t('viewer.hint.mobile')
-                              : $t('viewer.hint.desktop')
-                          }}
+                          {{ $t('viewer.hint.livePhoto.desktop') }}
                         </span>
                       </motion.div>
                     </AnimatePresence>
@@ -1182,13 +1163,7 @@ const swiperModules = [Navigation, Keyboard, Virtual]
       </motion.div>
     </AnimatePresence>
 
-    <!-- Share Modal -->
-    <PhotoShareModal
-      v-if="currentPhoto"
-      :is-open="showShareModal"
-      :photo="currentPhoto"
-      @close="showShareModal = false"
-    />
+    <!-- 关闭 -->
   </Teleport>
 </template>
 

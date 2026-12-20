@@ -29,6 +29,16 @@ const timelinePlayDurationMs = 12000
 let timelineAnimationFrame: number | null = null
 let timelineLastTick = 0
 
+// 播放期聚类节流:进度条仍逐帧更新(样式/标签平滑),但照片过滤与聚类
+// 按固定步长提交,避免每帧全量重算 markers(播放期的主要瓶颈)
+const TIMELINE_CLUSTER_STEP_MS = 200
+const timelineClusterProgress = ref(100)
+let timelineLastClusterCommit = 0
+const commitTimelineCluster = () => {
+  timelineClusterProgress.value = timelineProgress.value
+  timelineLastClusterCommit = performance.now()
+}
+
 const datedPhotosWithLocation = computed(() => {
   return photosWithLocation.value
     .map((photo) => {
@@ -65,7 +75,7 @@ const timelineCutoffTimestamp = computed(() => {
     return null
   }
 
-  const ratio = timelineProgress.value / 100
+  const ratio = timelineClusterProgress.value / 100
   return Math.round(
     timelineRange.value.min +
       (timelineRange.value.max - timelineRange.value.min) * ratio,
@@ -132,6 +142,8 @@ const updateTimelineProgressByClientX = (clientX: number) => {
 
   const ratio = (clientX - rect.left) / rect.width
   timelineProgress.value = clampProgress(ratio * 100)
+  // 拖拽是直接操作,聚类立即跟随(保持拖拽手感)
+  commitTimelineCluster()
 }
 
 const stopTimelineDragging = () => {
@@ -169,6 +181,8 @@ const stopTimelinePlayback = () => {
     cancelAnimationFrame(timelineAnimationFrame)
     timelineAnimationFrame = null
   }
+  // 收尾提交,保证停止时过滤状态与进度条一致
+  commitTimelineCluster()
 }
 
 const tickTimelinePlayback = (now: number) => {
@@ -182,6 +196,10 @@ const tickTimelinePlayback = (now: number) => {
   const progressDelta = (delta / timelinePlayDurationMs) * 100
   const nextProgress = clampProgress(timelineProgress.value + progressDelta)
   timelineProgress.value = nextProgress
+
+  if (now - timelineLastClusterCommit >= TIMELINE_CLUSTER_STEP_MS) {
+    commitTimelineCluster()
+  }
 
   if (nextProgress >= 100) {
     stopTimelinePlayback()
@@ -202,6 +220,7 @@ const startTimelinePlayback = () => {
 
   isTimelinePlaying.value = true
   timelineLastTick = performance.now()
+  timelineLastClusterCommit = 0
   timelineAnimationFrame = requestAnimationFrame(tickTimelinePlayback)
 }
 
@@ -231,113 +250,6 @@ const toggleTimelineEnabled = () => {
 const currentClusterPointId = ref<string | null>(null)
 const mapInstance = ref<any>(null)
 const currentZoom = ref<number>(4)
-const analysisMode = ref<'none' | 'focalLength' | 'shutterSpeed' | 'altitude'>(
-  'none',
-)
-const parameterAnnotationOpen = ref(false)
-
-const analysisModeOptions = computed(
-  () =>
-    [
-      {
-        value: 'none',
-        label: $t('globe.analysis.mode.none.label'),
-        icon: 'tabler:circle-off',
-        description: $t('globe.analysis.mode.none.description'),
-      },
-      {
-        value: 'focalLength',
-        label: $t('globe.analysis.mode.focalLength.label'),
-        icon: 'tabler:zoom-scan',
-        description: $t('globe.analysis.mode.focalLength.description'),
-      },
-      {
-        value: 'shutterSpeed',
-        label: $t('globe.analysis.mode.shutterSpeed.label'),
-        icon: 'tabler:clock-hour-4',
-        description: $t('globe.analysis.mode.shutterSpeed.description'),
-      },
-      {
-        value: 'altitude',
-        label: $t('globe.analysis.mode.altitude.label'),
-        icon: 'tabler:mountain',
-        description: $t('globe.analysis.mode.altitude.description'),
-      },
-    ] as const,
-)
-
-const analysisLegend = computed(() => {
-  if (analysisMode.value === 'focalLength') {
-    return {
-      title: $t('globe.analysis.legend.focalLength.title'),
-      items: [
-        {
-          label: $t('globe.analysis.legend.focalLength.wide'),
-          range: '<35mm',
-          color: 'bg-cyan-500',
-        },
-        {
-          label: $t('globe.analysis.legend.focalLength.standard'),
-          range: '35-85mm',
-          color: 'bg-amber-500',
-        },
-        {
-          label: $t('globe.analysis.legend.focalLength.telephoto'),
-          range: '>85mm',
-          color: 'bg-rose-500',
-        },
-      ],
-    }
-  }
-
-  if (analysisMode.value === 'shutterSpeed') {
-    return {
-      title: $t('globe.analysis.legend.shutterSpeed.title'),
-      items: [
-        {
-          label: $t('globe.analysis.legend.shutterSpeed.fast'),
-          range: '≤1/250s',
-          color: 'bg-emerald-500',
-        },
-        {
-          label: $t('globe.analysis.legend.shutterSpeed.medium'),
-          range: '1/250-1/30s',
-          color: 'bg-amber-500',
-        },
-        {
-          label: $t('globe.analysis.legend.shutterSpeed.slow'),
-          range: '>1/30s',
-          color: 'bg-indigo-500',
-        },
-      ],
-    }
-  }
-
-  if (analysisMode.value === 'altitude') {
-    return {
-      title: $t('globe.analysis.legend.altitude.title'),
-      items: [
-        {
-          label: $t('globe.analysis.legend.altitude.low'),
-          range: '<200m',
-          color: 'bg-lime-500',
-        },
-        {
-          label: $t('globe.analysis.legend.altitude.medium'),
-          range: '200-1500m',
-          color: 'bg-orange-500',
-        },
-        {
-          label: $t('globe.analysis.legend.altitude.high'),
-          range: '>1500m',
-          color: 'bg-fuchsia-500',
-        },
-      ],
-    }
-  }
-
-  return null
-})
 
 // Convert photos to markers and apply clustering
 const clusteredMarkers = computed(() => {
@@ -465,6 +377,31 @@ const onMarkerPinClose = () => {
   currentClusterPointId.value = null
 }
 
+// 高德 JS API 分支的图钉数据(经纬度+缩略图);点击=飞行到该照片
+const amapMarkers = computed(() =>
+  (filteredPhotosWithLocation.value ?? [])
+    .filter((p) => p.latitude != null && p.longitude != null)
+    .map((p) => ({
+      id: p.id,
+      lng: p.longitude as number,
+      lat: p.latitude as number,
+      thumbUrl: p.thumbnailUrl,
+      title: p.title,
+    })),
+)
+const onAmapPinClick = (id: string) => {
+  const photo = photosWithLocation.value.find((p) => p.id === id)
+  if (!photo || photo.latitude == null || photo.longitude == null) return
+  mapInstance.value?.flyTo({
+    center: [photo.longitude, photo.latitude],
+    // 12 级:高德境外街道级(17)瓦片覆盖不足,与详情跳转同级
+    zoom: 12,
+    essential: true,
+    duration: 1000,
+  })
+  currentClusterPointId.value = photo.id
+}
+
 const onMapLoaded = (map: any) => {
   mapInstance.value = map
 
@@ -475,7 +412,8 @@ const onMapLoaded = (map: any) => {
       setTimeout(() => {
         map.flyTo({
           center: [photo.longitude, photo.latitude],
-          zoom: 17,
+          // 12 级:高德境外街道级(17)瓦片覆盖不足,降到城市级保证可用
+          zoom: 12,
           essential: true,
           duration: 2000,
         })
@@ -507,18 +445,43 @@ const zoomOut = () => {
   mapInstance.value.zoomOut({ duration: 300 })
 }
 
+
+
 const resetMap = () => {
   if (!mapInstance.value) return
   // Clear current selection
   currentClusterPointId.value = null
 
-  // Reset to initial view state
-  mapInstance.value.flyTo({
-    center: [mapViewState.value.longitude, mapViewState.value.latitude],
-    zoom: mapViewState.value.zoom,
-    essential: true,
-    duration: 1000,
-  })
+  const map = mapInstance.value as any
+  // AMap 分支:复用 Provider 的确定性初始取景(与初次加载/resize 同一套
+  // 算法);旧版 flyTo(mapViewState) 的整数档启发式在照片经度跨度 >50° 时
+  // 给出 2 级 = 世界最小档,与初始取景不一致
+  if (typeof map.resetFit === 'function') {
+    map.resetFit()
+    return
+  }
+  // maplibre/mapbox 分支:按照片分布重新 fit(保持原版实例兼容)
+  const located = photosWithLocation.value.filter(
+    (p) => p.latitude != null && p.longitude != null,
+  )
+  if (!located.length) {
+    map.flyTo({
+      center: [mapViewState.value.longitude, mapViewState.value.latitude],
+      zoom: mapViewState.value.zoom,
+      essential: true,
+      duration: 1000,
+    })
+    return
+  }
+  const lngs = located.map((p) => p.longitude as number)
+  const lats = located.map((p) => p.latitude as number)
+  map.fitBounds(
+    [
+      [Math.min(...lngs), Math.min(...lats)],
+      [Math.max(...lngs), Math.max(...lats)],
+    ],
+    { padding: 60, maxZoom: 16, duration: 1000, essential: true },
+  )
 }
 
 const generateRandomKey = () => {
@@ -548,113 +511,8 @@ onBeforeUnmount(() => {
       @click="$router.push('/')"
     />
 
+
     <div class="absolute top-4 right-4 z-10 flex flex-col items-end">
-      <div class="relative">
-        <UTooltip
-          :text="$t('globe.analysis.annotation')"
-          :delay-duration="0"
-        >
-          <GlassButton
-            icon="tabler:adjustments"
-            :active="analysisMode !== 'none'"
-            @click="parameterAnnotationOpen = !parameterAnnotationOpen"
-          />
-        </UTooltip>
-
-        <AnimatePresence>
-          <motion.div
-            v-if="parameterAnnotationOpen"
-            :initial="{ opacity: 0, y: -8, scale: 0.96 }"
-            :animate="{ opacity: 1, y: 0, scale: 1 }"
-            :exit="{ opacity: 0, y: -8, scale: 0.96 }"
-            :transition="{ duration: 0.2, ease: 'easeOut' }"
-            class="absolute right-0 top-full mt-2 z-40 w-64 origin-top-right overflow-hidden rounded-xl border border-black/10 bg-white/30 text-neutral-700 shadow-sm shadow-black/5 dark:shadow-md backdrop-blur-md dark:border-white/10 dark:bg-neutral-700/30 dark:text-white/80 dark:shadow-black/20"
-          >
-            <div
-              class="px-3 py-2 border-b border-black/10 dark:border-white/10"
-            >
-              <div class="flex items-center gap-2 text-sm font-semibold">
-                <Icon
-                  name="tabler:adjustments-horizontal"
-                  class="size-4 text-primary"
-                />
-                <span>{{ $t('globe.analysis.annotation') }}</span>
-              </div>
-              <p class="mt-1 text-[11px] text-neutral-600 dark:text-white/60">
-                {{ $t('globe.analysis.annotationDescription') }}
-              </p>
-            </div>
-
-            <div class="p-2.5 space-y-2">
-              <button
-                v-for="mode in analysisModeOptions"
-                :key="mode.value"
-                type="button"
-                :class="[
-                  'w-full px-2.5 py-2 rounded-lg text-left transition-colors border flex items-center gap-2.5',
-                  analysisMode === mode.value
-                    ? 'bg-primary/90 text-white border-primary/70 shadow-sm'
-                    : 'bg-white/15 text-neutral-700 dark:text-white/80 border-neutral-200/70 dark:border-white/10 hover:bg-white/30 dark:hover:bg-black/20',
-                ]"
-                @click="analysisMode = mode.value"
-              >
-                <span
-                  :class="[
-                    'size-7 rounded-md flex items-center justify-center shrink-0 border',
-                    analysisMode === mode.value
-                      ? 'bg-white/20 border-white/30'
-                      : 'bg-white/30 dark:bg-black/20 border-neutral-200/60 dark:border-white/10',
-                  ]"
-                >
-                  <Icon
-                    :name="mode.icon"
-                    class="size-4"
-                  />
-                </span>
-                <span class="min-w-0">
-                  <span class="block text-xs font-semibold leading-none">{{
-                    mode.label
-                  }}</span>
-                  <span
-                    class="block text-[10px] mt-1 text-neutral-500 dark:text-white/55"
-                  >
-                    {{ mode.description }}
-                  </span>
-                </span>
-              </button>
-            </div>
-
-            <div
-              v-if="analysisLegend"
-              class="mx-2.5 mb-2.5 rounded-lg border border-neutral-200/70 dark:border-white/10 bg-white/25 dark:bg-black/20 p-2"
-            >
-              <div
-                class="text-[10px] font-semibold text-neutral-600 dark:text-white/70 px-1 mb-1"
-              >
-                {{ analysisLegend.title }}
-              </div>
-              <div
-                v-for="item in analysisLegend.items"
-                :key="item.label"
-                class="flex items-center justify-between gap-2 text-[10px] text-neutral-700 dark:text-white/80 px-1 py-1 rounded-md hover:bg-white/40 dark:hover:bg-black/20"
-              >
-                <span class="inline-flex items-center gap-1.5 min-w-0">
-                  <span
-                    :class="[
-                      'size-2.5 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/20',
-                      item.color,
-                    ]"
-                  />
-                  <span class="truncate">{{ item.label }}</span>
-                </span>
-                <span class="font-mono text-neutral-500 dark:text-white/55">{{
-                  item.range
-                }}</span>
-              </div>
-            </div>
-          </motion.div>
-        </AnimatePresence>
-      </div>
 
       <div class="mt-2 relative">
         <UTooltip
@@ -778,12 +636,14 @@ onBeforeUnmount(() => {
           :center="[mapViewState.longitude, mapViewState.latitude]"
           :attribution-control="false"
           :language="$i18n.locale"
+          :markers="amapMarkers"
           @load="onMapLoaded"
           @zoom="onMapZoom"
+          @pin-click="onAmapPinClick"
         >
           <!-- Cluster pins -->
           <template v-if="!!mapInstance">
-            <MapClusterPin
+            <LazyMapClusterPin
               v-for="clusterPoint in clusterGroups"
               :key="`cluster-${clusterPoint.properties.marker?.id}`"
               :cluster-point="clusterPoint"
@@ -795,14 +655,13 @@ onBeforeUnmount(() => {
 
           <!-- Single photo pins -->
           <template v-if="!!mapInstance">
-            <MapPhotoPin
+            <LazyMapPhotoPin
               v-for="clusterPoint in singleMarkers"
               :key="`single-${clusterPoint.properties.marker?.id}`"
               :cluster-point="clusterPoint"
               :is-selected="
                 clusterPoint.properties.marker?.id === currentClusterPointId
               "
-              :analysis-mode="analysisMode"
               :marker-id="generateRandomKey()"
               @click="onMarkerPinClick"
               @close="onMarkerPinClose"
